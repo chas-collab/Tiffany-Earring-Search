@@ -1,0 +1,176 @@
+# Tiffany Earring Tracker — configuration
+#
+# Copy to config.yaml and edit. config.yaml is gitignored so your secrets and
+# your saved searches stay out of the repo.
+#
+#   cp config.example.yaml config.yaml
+#
+# Secrets use ${ENV_VAR} expansion — put the real values in the environment or
+# a .env file, never in here.
+
+# ---------------------------------------------------------------------------
+# What counts as a hit
+# ---------------------------------------------------------------------------
+search:
+  min_price: 40
+  max_price: 1200
+
+  # Confidence floor, 0-100. Listings scoring below this are dropped silently.
+  # Start at 45. Raise it if you get noise; lower it if you suspect misses.
+  # `tiffany-tracker test "<some title>"` shows you what any title scores.
+  min_score: 45
+
+  # Authenticity risk, 0-100. Above this a listing is FLAGGED in the digest.
+  risk_threshold: 60
+  # Set true to drop risky listings instead of flagging them. Flagging is the
+  # better default — a flagged listing you can eyeball is more useful than a
+  # silent drop, and price-vs-band is a prior, not proof.
+  drop_high_risk: false
+
+  # Structural guards. Leave both on unless you are deliberately casting wide.
+  require_earring_term: true
+  require_brand_term: true
+
+  # Narrow to specific lines. Empty = all of them.
+  # Run `tiffany-tracker collections` for the full list of keys.
+  collections: []
+  #   - return_to_tiffany
+  #   - peretti_open_heart
+  #   - peretti_bean
+  #   - hardwear
+  #   - tiffany_t
+
+  exclude_collections: []
+
+  # Restrict by metal. Empty = any.
+  # Keys: sterling_silver, gold_18k, gold_yellow, gold_white, gold_rose,
+  #       platinum, rubedo, titanium
+  materials: []
+
+  # Restrict by earring style. Empty = any.
+  # Keys: stud, hoop, drop, lever_back, french_wire, screw_back, omega,
+  #       clip_on, threader, climber, jacket
+  backings: []
+
+  # Your own kill-words, on top of the built-in counterfeit vocabulary.
+  exclude_terms:
+    - wholesale
+    - bulk lot
+
+  include_damaged: false
+  include_single_earring: false
+
+  # Priced at or below this fraction of the collection's low resale estimate
+  # counts as a deal and gets a scoring boost.
+  deal_threshold: 0.75
+  # Priced below this fraction is suspiciously cheap and raises risk instead.
+  too_cheap_ratio: 0.25
+
+  # Override the built-in resale priors once you know your local market.
+  # These drive both deal detection and the too-cheap warning, so tuning them
+  # is the single highest-leverage change you can make.
+  resale_bands: {}
+  #   return_to_tiffany: [90, 300]
+  #   peretti_open_heart: [80, 380]
+
+# ---------------------------------------------------------------------------
+# Where to look
+# ---------------------------------------------------------------------------
+sources:
+
+  # ---- Facebook Marketplace -----------------------------------------------
+  # Marketplace has no public API. Read the header of
+  # tiffany_tracker/sources/facebook.py before changing `mode`.
+  #
+  #   link       generate pre-filtered search URLs for you to click. No
+  #              automation, no account risk. Default, and start here.
+  #   apify      a third-party service does the collection. Costs money,
+  #              needs APIFY_TOKEN, does not touch your account.
+  #   playwright a real browser drives your own logged-in profile. Free and
+  #              fully automatic, but against Facebook's ToS and can get the
+  #              account restricted. Use a throwaway account if you use it.
+  facebook:
+    enabled: true
+    mode: link
+
+    # Your Marketplace city slug — the segment in the URL when you browse
+    # Marketplace normally, e.g. facebook.com/marketplace/nyc/ -> "nyc".
+    city: ""
+    radius_km: 65
+    # Only surface things listed in the last N days.
+    days_since_listed: 7
+    max_queries: 8
+
+    # mode: apify
+    apify_token: ${APIFY_TOKEN}
+    apify_actor: "apify~facebook-marketplace-scraper"
+
+    # mode: playwright
+    # A directory holding a browser profile you logged into Facebook with once.
+    # See the README for the one-time login step.
+    profile_dir: "./fb-profile"
+    headless: true
+    scrolls: 3
+
+  # ---- eBay ---------------------------------------------------------------
+  # The best-quality source and the only one with a real, sanctioned API.
+  # Free key: https://developer.ebay.com/ -> create an app -> Production keys.
+  ebay:
+    enabled: false
+    client_id: ${EBAY_CLIENT_ID}
+    client_secret: ${EBAY_CLIENT_SECRET}
+    marketplace_id: EBAY_US
+    # Fashion Jewelry > Earrings, and Fine Jewelry > Fine Earrings.
+    category_ids: "50647,10985"
+    limit_per_query: 50
+    max_queries: 8
+    # Restrict to auctions or fixed price: AUCTION or FIXED_PRICE
+    buying_options: ""
+
+  # ---- Craigslist ---------------------------------------------------------
+  # Zero config: no key, no account. Uses the public RSS feeds, so it is the
+  # right source to smoke-test the whole pipeline with.
+  # Region slugs are the subdomain: sfbay.craigslist.org -> "sfbay".
+  craigslist:
+    enabled: true
+    regions:
+      - sfbay
+      - losangeles
+      - newyork
+    category: jwa      # jwa = jewelry, sss = all for sale
+    max_queries: 6
+
+# ---------------------------------------------------------------------------
+# How you hear about it
+# ---------------------------------------------------------------------------
+notify:
+  console: true
+  html_path: "out/digest.html"
+  json_path: "out/listings.json"
+  skip_empty: true
+
+  email:
+    enabled: false
+    smtp_host: smtp.gmail.com
+    smtp_port: 587
+    use_tls: true
+    username: ${SMTP_USERNAME}
+    password: ${SMTP_PASSWORD}   # Gmail requires an App Password, not your login
+    from: ${SMTP_USERNAME}
+    to:
+      - you@example.com
+      - your-partner@example.com
+
+# ---------------------------------------------------------------------------
+# Behaviour
+# ---------------------------------------------------------------------------
+db_path: "data/listings.db"
+
+# Alert when a listing you have already seen gets cheaper. Often more useful
+# than new listings: a piece that has sat unsold is the one whose seller will
+# negotiate.
+track_price_drops: true
+price_drop_min_pct: 5
+
+request_delay_seconds: 2
+max_listings_per_source: 120

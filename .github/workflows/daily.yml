@@ -1,0 +1,71 @@
+name: Daily Tiffany earring scan
+
+on:
+  schedule:
+    # 13:00 UTC daily. GitHub cron is always UTC, and scheduled runs can be
+    # delayed several minutes under load — fine for a daily digest.
+    - cron: "0 13 * * *"
+  workflow_dispatch:        # lets you trigger a run by hand from the Actions tab
+
+concurrency:
+  group: tiffany-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      # The SQLite database is what makes "new since yesterday" mean anything.
+      # A rolling cache key persists it between runs: each run writes a fresh
+      # key and restores from the newest previous one. This is preferable to
+      # committing the database back to the repo, which would add a commit a
+      # day forever and fight the .gitignore.
+      #
+      # Caches are evicted after 7 days without a read, but a daily run keeps
+      # this one warm. If it is ever lost the next run simply treats everything
+      # as new — one noisy digest, then back to normal.
+      - name: Restore tracking database
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: tiffany-db-${{ github.run_id }}
+          restore-keys: |
+            tiffany-db-
+
+      - name: Run scan
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+        run: tiffany-tracker -c config.yaml run
+
+      - name: Save tracking database
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data
+          key: tiffany-db-${{ github.run_id }}
+
+      - name: Upload digest
+        # A browsable copy of each day's digest, even if email is switched off.
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: digest-${{ github.run_number }}
+          path: out/
+          retention-days: 30

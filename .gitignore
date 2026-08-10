@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Local overrides and secrets. config.yaml itself is safe to commit — every
+# secret in it is a ${ENV_VAR} reference, and CI needs the file present — so
+# keep real credentials in .env or your CI secret store, never inline.
+config.local.yaml
+.env
+
+# Runtime state
+data/
+out/
+fb-profile/
